@@ -1,0 +1,354 @@
+# Import necessary libraries
+from selenium import webdriver
+from selenium.webdriver.support.ui import WebDriverWait
+from selenium.webdriver.support import expected_conditions as ec
+from selenium.webdriver.common.by import By
+from selenium.webdriver.common.keys import Keys
+from selenium.common.exceptions import TimeoutException
+from datetime import datetime
+import os
+
+# Function to read SEO poisoning signatures from a file and format them into a query
+def signatures():
+    signature_list = []  # List to store signatures
+    raw = ''  # String to build the query
+    # Open the signature file and read all lines
+    with open('seo-poison-signatures.txt', 'r') as file:
+        file = file.readlines()
+    # Strip newline characters and append each signature to the list
+    for item in file:
+        signature_list.append(item.strip())
+    # Create a query by concatenating all signatures with OR between them
+    for signature in signature_list:
+        if signature != signature_list[-1]:
+            raw = f'{raw}"{signature}" OR '  # Add OR between signatures
+        else:
+            raw = f'{raw}"{signature}"'  # No OR after the last signature
+    raw = f'({raw})'  # Wrap the query in parentheses
+    return raw  # Return the formatted query
+
+# Function to perform a Google search (Google Dorking) using a query
+def google_dork(query, chrome, command, wait):
+    chrome.get(f'https://www.google.com')  # Open Google homepage
+    # Wait for the search box to be clickable and then input the query
+    searchbox = WebDriverWait(chrome, wait).until(
+        ec.element_to_be_clickable((By.XPATH, '//div[@jscontroller="vZr2rb"]/textarea[@class="gLFyf"]'))
+    )
+    # Enter the signatures query and the search command (dorking technique)
+    searchbox.send_keys(f'{signatures()} AND {command}{query}')
+    searchbox.send_keys(Keys.ENTER)  # Press Enter to submit the search
+
+# Function to apply time filter to Google search results
+def filter_by_time(chrome, filterbytime, wait):
+    # Click on the Tools button to open filter options
+    tools = WebDriverWait(chrome, wait).until(
+        ec.element_to_be_clickable((By.XPATH, '//div[contains(@class, "BaegVc") and @id="hdtb-tls" and contains(text(), "Tools")]'))
+    )
+    tools.click()
+    # Click on the "Any time" dropdown to select time filter options
+    filter_item_radio = WebDriverWait(chrome, wait).until(
+        ec.element_to_be_clickable((By.XPATH, '//div[contains(@class, "AozSsc Yg3U7e")]'))
+    )
+    filter_item_radio.click()
+    # Apply the appropriate filter based on the user's choice
+    if filterbytime == 'Past hour':
+        past_hour_button = WebDriverWait(chrome, wait).until(
+            ec.element_to_be_clickable((By.XPATH, '//a[@role="menuitemradio" and contains(text(), "Past hour")]'))
+        )
+        past_hour_button.click()
+    elif filterbytime == 'Past 24 hours':
+        past_24hours_button = WebDriverWait(chrome, wait).until(
+            ec.element_to_be_clickable((By.XPATH, '//a[@role="menuitemradio" and contains(text(), "Past 24 hours")]'))
+        )
+        past_24hours_button.click()
+    elif filterbytime == 'Past week':
+        past_week_button = WebDriverWait(chrome, wait).until(
+            ec.element_to_be_clickable((By.XPATH, '//a[@role="menuitemradio" and contains(text(), "Past week")]'))
+        )
+        past_week_button.click()
+    elif filterbytime == 'Past month':
+        past_month_button = WebDriverWait(chrome, wait).until(
+            ec.element_to_be_clickable((By.XPATH, '//a[@role="menuitemradio" and contains(text(), "Past month")]'))
+        )
+        past_month_button.click()
+    elif filterbytime == 'Past year':
+        past_year_button = WebDriverWait(chrome, wait).until(
+            ec.element_to_be_clickable((By.XPATH, '//a[@role="menuitemradio" and contains(text(), "Past year")]'))
+        )
+        past_year_button.click()
+    else:
+        pass  # If no valid option is selected, do nothing
+
+# Function to write search results to a file
+def write_to_file(command, query, url_list, title_list, description_list, currentfile, currentdir, currentpage):
+    # Get current date and time
+    now = datetime.now()
+    date = now.strftime('%d-%m-%Y')
+    time = now.strftime('%H-%M-%S')
+    localdatetime = now.strftime('%d-%m-%Y, %H:%M:%S')
+    # Create directory path using the current date
+    dirpath = f'./{date}'
+    # Remove forbidden characters from query to create a valid filename
+    forbidden = r'\/:*?"<>|'
+    newquery = query.translate(str.maketrans('', '', forbidden))
+    filepath = f'./{dirpath}/{newquery}--{time}.txt'
+    # Use existing file or directory if it exists
+    if os.path.exists(currentfile):
+        filepath = currentfile
+    if os.path.exists(currentdir):
+        dirpath = currentdir
+    # Create directory if it doesn't exist
+    if not os.path.exists(dirpath):
+        os.mkdir(dirpath)
+    # Create file if it doesn't exist
+    if not os.path.exists(filepath):
+        with open(f'{filepath}', 'w'):
+            pass
+    # Write search results to the file
+    with open(f'{filepath}', 'a', encoding='utf-8') as file:
+        file.write(f'"{command}{query}" executed at: {localdatetime}\n')
+        file.write(f'PAGE: {currentpage}\n')
+        file.write(f'\n')
+        # Loop through all search results and write them to the file
+        for i in range(min(len(url_list), len(title_list), len(description_list))):
+            file.write(f'Link: {url_list[i]}\n')
+            file.write(f'Link-title: {title_list[i]}\n')
+            file.write(f'Description: {description_list[i]}\n')
+            file.write(f'\n')
+        file.write(f'-----------------------------------------------------------------------------------------------\n')
+        file.write(f'\n')
+    return filepath, dirpath  # Return file and directory paths
+
+# Function to handle user input for search options and page amount
+def user_input(query):
+    try:
+        # Prompt the user for the filter option
+        filter_option = int(input(f'Operations for "{query}":\n1. Filter results by any time (default)\n2. Filter results by past hour\n3. Filter results by past 24 hours\n4. Filter results by past week\n5. Filter results by past month\n6. Filter results by past year\n7. Re-enter search query\n8. Quit program\n'))
+        print()
+        print()
+        if filter_option == 7:
+            main()  # Re-enter search query
+        elif filter_option == 8:
+            print('Program successfully exited.')  # Quit the program
+            exit()
+        elif filter_option < 1 or filter_option > 8:
+            print('Invalid input. Defaulting to "Any time".')
+            print()
+            print()
+            filter_option = 1
+    except ValueError:
+        print('Invalid input. Defaulting to option (Any time)')  # Handle invalid input
+        print()
+        print()
+        filter_option = 1
+    try:
+        # Prompt the user for the number of pages to scrape
+        page_amount = int(input('Enter amount of pages to include into the search: '))
+        print()
+        print()
+        if page_amount < 1:
+            print(f'Invalid input. Defaulting to 1 page.')  # Default to 1 page if invalid input
+            print()
+            print()
+            page_amount = 1
+    except ValueError:
+        print('Invalid input. Defaulting to 1 page.')  # Handle invalid input
+        print()
+        print()
+        page_amount = 1
+    return filter_option, page_amount  # Return filter option and page amount
+
+# Function to navigate between pages of search results
+def search_result_pages(chrome, currentpage, wait):
+    if currentpage == 1:
+        error_occur = False  # No error on the first page
+        return error_occur
+        pass
+    else:
+        try:
+            # Navigate to the next page of search results
+            nextpage = WebDriverWait(chrome, wait).until(
+                ec.element_to_be_clickable((By.XPATH, f'//tr[@jsname="TeSSVd"]//a[@aria-label="Page {currentpage}"]'))
+            )
+            nextpage.click()
+            error_occur = False  # No error if next page is found
+            return error_occur
+        except TimeoutException:
+            # Handle error when the next page element is not found
+            print(f'search_result_pages():')
+            print(f'Next page element not found or currently at the last page. Pages checked: {currentpage - 1}')
+            print()
+            print()
+            error_occur = True  # Set error flag to True if there's an issue
+            return error_occur
+
+# Function to check if there's another page to scrape
+def check_next_page_existence(chrome, wait, currentpage):
+    try:
+        # Check if the next page exists
+        WebDriverWait(chrome, wait).until(
+            ec.presence_of_element_located((By.XPATH, f'//tr[@jsname="TeSSVd"]//a[@aria-label="Page {currentpage + 1}"]'))
+        )
+        error_occur = False  # No error if next page exists
+        return error_occur
+    except TimeoutException:
+        # Handle error when the next page does not exist
+        print(f'check_next_page_existence():')
+        print(f'Program currently at end of page. Pages checked: {currentpage}')
+        print()
+        print()
+        error_occur = True  # Set error flag to True if there's an issue
+        return error_occur
+
+# Function to extract search results from the current page
+def extract_search_results(chrome, filterbytime, wait, currentpage, totalpage):
+    try:
+        url_list = []  # List to store URLs
+        title_list = []  # List to store titles
+        description_list = []  # List to store descriptions
+        # Find all search result URLs
+        raw_url = WebDriverWait(chrome, wait).until(
+            ec.presence_of_all_elements_located((By.XPATH, '//div[@class="yuRUbf"]//a[@jsname="UWckNb"]'))
+        )
+        # Find all search result titles
+        titles = WebDriverWait(chrome, wait).until(
+            ec.presence_of_all_elements_located((By.XPATH, '//h3[@class="LC20lb MBeuO DKV0Md"]'))
+        )
+        # Find all search result descriptions
+        descriptions = WebDriverWait(chrome, wait).until(
+            ec.presence_of_all_elements_located((By.XPATH, '//div[@class="VwiC3b yXK7lf lVm3ye r025kc hJNv6b Hdw6tb"]'))
+        )
+        # Append URLs to the list
+        for url in raw_url:
+            url = url.get_attribute('href')
+            url_list.append(url)
+        # Append titles and descriptions to their respective lists
+        for i in range(min(len(titles), len(descriptions), len(url_list))):
+            title_list.append(titles[i].text)
+            description_list.append(descriptions[i].text)
+        error_occur = False  # No error during extraction
+        return error_occur, url_list, title_list, description_list  # Return extracted data
+    except TimeoutException:
+        # Handle error during extraction
+        print(f'extract_search_results():')
+        print(f' TimeoutException error had occurred. Cause of error might be due to slow internet speed. Change timeout period or network speed to resolve error.')
+        print(f'Filter option: "{filterbytime}"')
+        print(f'Search result pages checked: page {currentpage} of {totalpage}.')
+        print()
+        print()
+        error_occur = True  # Set error flag to True if there's an issue
+        return error_occur, [], [], []  # Return empty lists if there's an error
+
+# Function to detect CAPTCHA and wait for manual solving
+def captcha_check(chrome, wait):
+    try:
+        # Check if a CAPTCHA is present
+        WebDriverWait(chrome, wait).until(
+            ec.presence_of_element_located((By.XPATH, '//iframe[@title="reCAPTCHA"]'))
+        )
+        print(f'Google CAPTCHA detected. Waiting for manual intervention.')
+        print()
+        print()
+    except TimeoutException:
+        # If no CAPTCHA is detected, continue
+        print('No Google CAPTCHA detected.')
+        print()
+        print()
+        return True
+    try:
+        # Wait for the CAPTCHA to be solved (up to 120 seconds)
+        WebDriverWait(chrome, 120).until_not(
+            ec.presence_of_element_located((By.XPATH, '//iframe[@title="reCAPTCHA"]'))
+        )
+        print(f'Google CAPTCHA solved. Proceeding with scraping.')
+        print()
+        print()
+        return True
+    except TimeoutException:
+        # Handle case where CAPTCHA wasn't solved in time
+        print(f'Failed to solve CAPTCHA within 120 seconds.')
+        print()
+        print()
+        return False
+
+# Main function that runs the entire scraping process
+def main():
+    # Ask the user for the query
+    search_query = input('Enter query: ')
+    print()
+    print()
+    while True:  # Main loop
+
+        # Get user input for filter options and number of pages to scrape
+        filter_option, page_amount = user_input(search_query)
+
+        dork_commands = ['site:']  # List of Google dorking commands (for simplicity, only site: is used)
+        wait_time = 10  # Set wait time for WebDriverWait
+        # Map filter option to time filter choice
+        filter_option_dict = {1: 'Any time', 2: 'Past hour', 3: 'Past 24 hours', 4: 'Past week', 5: 'Past month', 6: 'Past year'}
+        filter_choice = filter_option_dict.get(filter_option, 'Any time')  # Get filter choice based on user input
+        current_page = 1  # Initialize current page counter
+        current_file = current_dir = ''  # Initialize file and directory paths
+        over = False  # Flag to indicate when the scraping process is done
+
+        # Loop through each dorking command (only one in this case: 'site:')
+        for command in dork_commands:
+            chrome_driver = webdriver.Chrome()  # Initialize the Chrome WebDriver
+            google_dork(search_query, chrome_driver, command, wait_time)  # Perform the Google dorking search
+            # Check for CAPTCHA and wait for manual solving if necessary
+            if not captcha_check(chrome_driver, wait_time):
+                break
+
+            # Apply the time filter to the search results
+            filter_by_time(chrome_driver, filter_choice, wait_time)
+
+            # Loop until the scraping process is done or an error occurs
+            while not over:
+                # Go to the next page of search results
+                error_occur = search_result_pages(chrome_driver, current_page, wait_time)
+                if error_occur:
+                    break  # Exit loop if there's an error
+                # Extract search results from the current page
+                error_occur, url_list, title_list, description_list = extract_search_results(chrome_driver, filter_choice, wait_time, current_page, page_amount)
+                if error_occur:
+                    break  # Exit loop if there's an error
+                # Write the extracted data to a file
+                current_file, current_dir = write_to_file(command, search_query, url_list, title_list, description_list, current_file, current_dir, current_page)
+                if current_page != page_amount:
+                    current_page += 1  # Go to the next page if we haven't reached the page limit
+                else:
+                    # Check if more pages are available beyond the initial limit
+                    error_occur = check_next_page_existence(chrome_driver, wait_time, current_page)
+                    if error_occur:
+                        break  # Exit loop if no more pages are available
+                    print(f'There are more pages than expected. Current page: {current_page}')
+                    print()
+                    print()
+                    # Ask the user if they want to continue scraping additional pages
+                    while True:
+                        verify = input(f'Would you like to continue scraping all the remaining pages? [Y/n] ')
+                        print()
+                        print()
+                        if verify == 'Y' or 'n':  # Check for valid input (either 'Y' or 'n')
+                            break
+                    if verify == 'Y':  # Continue scraping if user chooses 'Y'
+                        while True:
+                            current_page += 1
+                            # Go to the next page and extract results
+                            error_occur = search_result_pages(chrome_driver, current_page, wait_time)
+                            if error_occur:
+                                over = True  # Set flag to end the loop if an error occurs
+                                break
+                            error_occur, url_list, title_list, description_list = extract_search_results(chrome_driver, filter_choice, wait_time, current_page, page_amount)
+                            if error_occur:
+                                over = True  # Set flag to end the loop if an error occurs
+                                break
+                            # Write the extracted data to a file
+                            current_file, current_dir = write_to_file(command, search_query, url_list, title_list, description_list, current_file, current_dir, current_page)
+                    elif verify == 'n':
+                        break  # Exit loop if user chooses 'n'
+            chrome_driver.quit()  # Close the Chrome browser
+
+# Run the main function
+if __name__ == '__main__':
+    main()
